@@ -25,6 +25,9 @@ interface Props {
   platform?: string
   groupId?: number | null
   resumeState?: boolean
+  /** Absolute bounds (ISO 8601) used when timeRange is 'custom'. */
+  customStartTime?: string | null
+  customEndTime?: string | null
 }
 
 const props = defineProps<Props>()
@@ -57,13 +60,27 @@ function formatLatency(row: OpsRequestDetail): string {
   return typeof value === 'number' ? `${value} ms` : '-'
 }
 
+// A custom dashboard range is absolute; relative ranges end "now".
+const customRange = computed(() =>
+  props.timeRange === 'custom' && props.customStartTime && props.customEndTime
+    ? { start: props.customStartTime, end: props.customEndTime }
+    : null
+)
+
 const rangeLabel = computed(() => {
+  if (customRange.value) return `${formatDateTime(customRange.value.start)} ~ ${formatDateTime(customRange.value.end)}`
   const minutes = parseTimeRangeMinutes(props.timeRange)
   if (minutes >= 60) return t('admin.ops.requestDetails.rangeHours', { n: Math.round(minutes / 60) })
   return t('admin.ops.requestDetails.rangeMinutes', { n: minutes })
 })
 
 function buildTimeParams(): Pick<OpsRequestDetailsParams, 'start_time' | 'end_time'> {
+  if (customRange.value) {
+    return {
+      start_time: customRange.value.start,
+      end_time: customRange.value.end
+    }
+  }
   const minutes = parseTimeRangeMinutes(props.timeRange)
   const endTime = new Date()
   const startTime = new Date(endTime.getTime() - minutes * 60 * 1000)
@@ -121,6 +138,8 @@ watch(
 watch(
   () => [
     props.timeRange,
+    props.customStartTime,
+    props.customEndTime,
     props.platform,
     props.groupId,
     props.preset.kind,

@@ -87,6 +87,9 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
   upstream_model_mismatch?: boolean
   sort_by?: string
   sort_order?: 'asc' | 'desc'
+  // Precise RFC3339 bounds [start_time, end_time); override start_date/end_date when set.
+  start_time?: string
+  end_time?: string
   // 错误请求 tab 专属筛选(仅传给错误列表接口;共用同一 filters 对象)
   error_phase?: string | null
   error_category?: string | null
@@ -147,6 +150,8 @@ export async function getStats(params: {
   period?: string
   start_date?: string
   end_date?: string
+  start_time?: string
+  end_time?: string
   timezone?: string
   nocache?: number
 }): Promise<AdminUsageStatsResponse> {

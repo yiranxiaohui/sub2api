@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 
 import UsageView from '../UsageView.vue'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
 
 const { list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
   vi.stubGlobal('localStorage', {
@@ -862,5 +863,80 @@ describe('admin UsageView model audit export', () => {
     await vm.exportToExcel()
     expect(saveAs).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+  })
+})
+
+describe('admin UsageView precise time range', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
+    list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+    getStats.mockReset().mockResolvedValue({
+      total_requests: 0, total_input_tokens: 0, total_output_tokens: 0,
+      total_cache_tokens: 0, total_tokens: 0, total_cost: 0, total_actual_cost: 0, average_duration_ms: 0,
+    })
+    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], models: [], groups: [] })
+    getModelStats.mockReset().mockResolvedValue({ models: [] })
+    listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const mountView = () => mount(UsageView, {
+    global: { stubs: {
+      AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+      UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
+      UserBalanceHistoryModal: true, Pagination: true, Select: true,
+      DateRangePicker: true, Icon: true, TokenUsageTrend: true,
+      ModelDistributionChart: true, GroupDistributionChart: true, EndpointDistributionChart: true,
+      UserTokenRanking: true, OpsErrorLogTable: true, OpsErrorDetailModal: true,
+    } },
+  })
+
+  it('forwards narrowed time-of-day bounds to every usage query and drops them for whole days', async () => {
+    const wrapper = mountView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    list.mockClear()
+    getStats.mockClear()
+    getModelStats.mockClear()
+    getSnapshotV2.mockClear()
+
+    wrapper.findComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-11-28', endDate: '2026-11-28', preset: null,
+      startTime: '15:31:00', endTime: '15:32:59',
+    })
+    await flushPromises()
+
+    const precise = {
+      start_date: '2026-11-28',
+      end_date: '2026-11-28',
+      start_time: new Date('2026-11-28T15:31:00').toISOString(),
+      // The end time is inclusive to the second, so the exclusive bound is one second later.
+      end_time: new Date('2026-11-28T15:33:00').toISOString(),
+    }
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(precise), expect.anything())
+    expect(getStats).toHaveBeenLastCalledWith(expect.objectContaining(precise))
+    expect(getModelStats).toHaveBeenLastCalledWith(expect.objectContaining(precise))
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining(precise))
+
+    const tabs = wrapper.findAll('[data-testid="usage-detail-tab"]')
+    await tabs[1].trigger('click')
+    await flushPromises()
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_time: precise.start_time,
+      end_time: precise.end_time,
+    }))
+
+    wrapper.findComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-11-28', endDate: '2026-11-28', preset: null,
+      startTime: '00:00:00', endTime: '23:59:59',
+    })
+    await flushPromises()
+    expect(list.mock.lastCall?.[0]).toMatchObject({ start_date: '2026-11-28', end_date: '2026-11-28' })
+    expect(list.mock.lastCall?.[0].start_time).toBeUndefined()
+    expect(list.mock.lastCall?.[0].end_time).toBeUndefined()
   })
 })

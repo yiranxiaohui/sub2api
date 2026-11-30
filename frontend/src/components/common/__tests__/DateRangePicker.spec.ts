@@ -94,3 +94,67 @@ describe('DateRangePicker', () => {
     ])
   })
 })
+
+describe('DateRangePicker time of day', () => {
+  const mountWithTime = (props: Record<string, unknown> = {}) =>
+    mount(DateRangePicker, {
+      props: { startDate: '2026-11-28', endDate: '2026-11-28', showTime: true, ...props },
+      global: { stubs: { Icon: true } }
+    })
+
+  it('does not render time inputs unless showTime is enabled', async () => {
+    const wrapper = mount(DateRangePicker, {
+      props: { startDate: '2026-11-28', endDate: '2026-11-28' },
+      global: { stubs: { Icon: true } }
+    })
+    await wrapper.find('.date-picker-trigger').trigger('click')
+    expect(wrapper.find('[data-testid="date-range-start-time"]').exists()).toBe(false)
+  })
+
+  it('emits narrowed times with the applied range', async () => {
+    const wrapper = mountWithTime()
+    await wrapper.find('.date-picker-trigger').trigger('click')
+    await wrapper.find('[data-testid="date-range-start-time"]').setValue('15:31')
+    await wrapper.find('[data-testid="date-range-start-time"]').trigger('change')
+    await wrapper.find('[data-testid="date-range-end-time"]').setValue('15:32:59')
+    await wrapper.find('[data-testid="date-range-end-time"]').trigger('change')
+    await wrapper.find('.date-picker-apply').trigger('click')
+
+    expect(wrapper.emitted('update:startTime')?.[0]).toEqual(['15:31:00'])
+    expect(wrapper.emitted('update:endTime')?.[0]).toEqual(['15:32:59'])
+    expect(wrapper.emitted('change')?.[0]).toEqual([
+      { startDate: '2026-11-28', endDate: '2026-11-28', preset: null, startTime: '15:31:00', endTime: '15:32:59' }
+    ])
+  })
+
+  it('shows the narrowed window on the trigger', () => {
+    const wrapper = mountWithTime({ startTime: '15:31:00', endTime: '15:32:59' })
+    expect(wrapper.find('.date-picker-value').text()).toContain('15:31:00 - 15:32:59')
+  })
+
+  it('resets times to whole days when a preset is chosen', async () => {
+    const wrapper = mountWithTime({ startTime: '15:31:00', endTime: '15:32:59' })
+    await wrapper.find('.date-picker-trigger').trigger('click')
+    const presetButton = wrapper.findAll('.date-picker-preset').find((node) => node.text().includes('Today'))
+    await presetButton!.trigger('click')
+    await wrapper.find('.date-picker-apply').trigger('click')
+
+    expect(wrapper.emitted('change')?.[0]?.[0]).toMatchObject({
+      preset: 'today',
+      startTime: '00:00:00',
+      endTime: '23:59:59'
+    })
+  })
+
+  it('blocks applying a start time after the end time on the same day', async () => {
+    const wrapper = mountWithTime()
+    await wrapper.find('.date-picker-trigger').trigger('click')
+    await wrapper.find('[data-testid="date-range-start-time"]').setValue('16:00:00')
+    await wrapper.find('[data-testid="date-range-end-time"]').setValue('15:00:00')
+
+    expect(wrapper.find('.date-picker-apply').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('dates.invalidTimeRange')
+    await wrapper.find('.date-picker-apply').trigger('click')
+    expect(wrapper.emitted('change')).toBeUndefined()
+  })
+})

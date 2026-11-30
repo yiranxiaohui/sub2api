@@ -182,6 +182,13 @@ func (h *UsageHandler) List(c *gin.Context) {
 		endTime = &t
 	}
 
+	if preciseStart, preciseEnd, ok, err := parsePreciseTimeRange(c); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	} else if ok {
+		startTime, endTime = &preciseStart, &preciseEnd
+	}
+
 	params := pagination.PaginationParams{
 		Page:      page,
 		PageSize:  pageSize,
@@ -375,6 +382,13 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 			startTime = timezone.StartOfDayInUserLocation(now, userTZ)
 		}
 		endTime = now
+	}
+
+	if preciseStart, preciseEnd, ok, err := parsePreciseTimeRange(c); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	} else if ok {
+		startTime, endTime = preciseStart, preciseEnd
 	}
 
 	// Build filters and call GetStatsWithFilters

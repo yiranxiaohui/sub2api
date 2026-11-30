@@ -32,8 +32,13 @@ func NewDashboardHandler(dashboardService *service.DashboardService, aggregation
 }
 
 // parseTimeRange parses start_date, end_date query parameters
-// Uses user's timezone if provided, otherwise falls back to server timezone
+// Uses user's timezone if provided, otherwise falls back to server timezone.
+// A valid start_time/end_time pair (RFC3339) overrides the day-granular dates.
 func parseTimeRange(c *gin.Context) (time.Time, time.Time) {
+	if preciseStart, preciseEnd, ok, err := parsePreciseTimeRange(c); err == nil && ok {
+		return preciseStart, preciseEnd
+	}
+
 	userTZ := c.Query("timezone") // Get user's timezone from request
 	now := timezone.NowInUserLocation(userTZ)
 	startDate := c.Query("start_date")

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 )
 
@@ -282,7 +283,8 @@ func (r *usageLogRepository) GetUsageTrendWithUsageFilters(ctx context.Context, 
 }
 
 func (r *usageLogRepository) getUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, userID, apiKeyID, accountID, groupID int64, model string, modelSource string, requestType *int16, stream *bool, billingType *int8, billingMode string, upstreamModelMismatch *bool, nativeCompactionV2 *bool) (results []TrendDataPoint, err error) {
-	if shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) {
+	if shouldUsePreaggregatedTrend(granularity, userID, apiKeyID, accountID, groupID, model, requestType, stream, billingType, billingMode, upstreamModelMismatch, nativeCompactionV2) &&
+		trendRangeAlignsWithAggregateBuckets(startTime, endTime, granularity) {
 		aggregated, aggregatedErr := r.getUsageTrendFromAggregates(ctx, startTime, endTime, granularity)
 		if aggregatedErr == nil && len(aggregated) > 0 {
 			return aggregated, nil
@@ -371,6 +373,23 @@ func shouldUsePreaggregatedTrend(granularity string, userID, apiKeyID, accountID
 		billingMode == "" &&
 		upstreamModelMismatch == nil &&
 		nativeCompactionV2 == nil
+}
+
+// trendRangeAlignsWithAggregateBuckets reports whether [startTime, endTime)
+// covers whole aggregate buckets. The hourly/daily tables are bucketed in the
+// server timezone, so a range that starts or ends mid-bucket (for example an
+// admin narrowing usage to 15:31–15:40) must be answered from usage_logs, or
+// the trend would silently include the rest of each partial bucket.
+func trendRangeAlignsWithAggregateBuckets(startTime, endTime time.Time, granularity string) bool {
+	loc := timezone.Location()
+	aligned := func(t time.Time) bool {
+		lt := t.In(loc)
+		if lt.Minute() != 0 || lt.Second() != 0 || lt.Nanosecond() != 0 {
+			return false
+		}
+		return granularity != "day" || lt.Hour() == 0
+	}
+	return aligned(startTime) && aligned(endTime)
 }
 
 func (r *usageLogRepository) getUsageTrendFromAggregates(ctx context.Context, startTime, endTime time.Time, granularity string) (results []TrendDataPoint, err error) {

@@ -109,3 +109,57 @@ describe('Ops request latency details', () => {
     wrapper.unmount()
   })
 })
+
+describe('Ops request details custom time range', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetAccountNameCacheForTests()
+    listRequestDetails.mockResolvedValue({ items: [], total: 0 })
+    listAccounts.mockResolvedValue({ items: [], total: 0 })
+  })
+
+  const mountModal = (props: Record<string, unknown>) => mount(OpsRequestDetailsModal, {
+    props: { modelValue: false, preset: { title: 'Details' }, ...props },
+    global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Pagination: true } },
+  })
+
+  it('queries the dashboard custom range instead of the last hour', async () => {
+    const wrapper = mountModal({
+      timeRange: 'custom',
+      customStartTime: '2026-11-28T07:31:00.000Z',
+      customEndTime: '2026-11-28T07:41:00.000Z',
+    })
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+
+    expect(listRequestDetails).toHaveBeenCalledWith(expect.objectContaining({
+      start_time: '2026-11-28T07:31:00.000Z',
+      end_time: '2026-11-28T07:41:00.000Z',
+    }))
+
+    await wrapper.setProps({ customStartTime: '2026-11-28T07:00:00.000Z' })
+    await flushPromises()
+    expect(listRequestDetails).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_time: '2026-11-28T07:00:00.000Z',
+      end_time: '2026-11-28T07:41:00.000Z',
+    }))
+    wrapper.unmount()
+  })
+
+  it('keeps relative ranges ending now', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-30T08:00:00.000Z'))
+    try {
+      const wrapper = mountModal({ timeRange: '30m', customStartTime: '2026-11-28T07:31:00.000Z', customEndTime: '2026-11-28T07:41:00.000Z' })
+      await wrapper.setProps({ modelValue: true })
+      await flushPromises()
+      expect(listRequestDetails).toHaveBeenCalledWith(expect.objectContaining({
+        start_time: '2026-11-30T07:30:00.000Z',
+        end_time: '2026-11-30T08:00:00.000Z',
+      }))
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

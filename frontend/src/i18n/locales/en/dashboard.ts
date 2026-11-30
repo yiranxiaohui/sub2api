@@ -1055,6 +1055,9 @@ export default {
     custom: 'Custom',
     startDate: 'Start Date',
     endDate: 'End Date',
+    startTime: 'Start Time',
+    endTime: 'End Time',
+    invalidTimeRange: 'Start time must not be after end time',
     apply: 'Apply',
     selectDateRange: 'Select date range'
   },
