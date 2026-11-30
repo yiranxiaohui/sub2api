@@ -47,6 +47,17 @@
               class="date-picker-input"
               @change="onDateChange"
             />
+            <input
+              v-if="showTime"
+              type="time"
+              step="1"
+              v-model="localStartTime"
+              :aria-label="t('dates.startTime')"
+              :title="t('dates.startTime')"
+              class="date-picker-input date-picker-time-input"
+              data-testid="date-range-start-time"
+              @change="onTimeChange"
+            />
           </div>
           <div class="date-picker-separator">
             <Icon name="arrowRight" size="sm" class="text-gray-400" />
@@ -61,12 +72,27 @@
               class="date-picker-input"
               @change="onDateChange"
             />
+            <input
+              v-if="showTime"
+              type="time"
+              step="1"
+              v-model="localEndTime"
+              :aria-label="t('dates.endTime')"
+              :title="t('dates.endTime')"
+              class="date-picker-input date-picker-time-input"
+              data-testid="date-range-end-time"
+              @change="onTimeChange"
+            />
           </div>
         </div>
 
+        <p v-if="showTime && rangeInvalid" class="date-picker-error">
+          {{ t('dates.invalidTimeRange') }}
+        </p>
+
         <!-- Apply button -->
         <div class="date-picker-actions">
-          <button @click="apply" class="date-picker-apply">
+          <button @click="apply" :disabled="rangeInvalid" class="date-picker-apply">
             {{ t('dates.apply') }}
           </button>
         </div>
@@ -79,6 +105,12 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import {
+  DAY_END_TIME,
+  DAY_START_TIME,
+  isFullDayTimeRange,
+  normalizeTimeOfDay
+} from '@/utils/preciseTimeRange'
 
 interface DatePreset {
   labelKey: string
@@ -89,15 +121,30 @@ interface DatePreset {
 interface Props {
   startDate: string
   endDate: string
+  /** Show HH:mm:ss inputs so the range can be narrowed below whole days. */
+  showTime?: boolean
+  /** Inclusive start time of day (HH:mm:ss), used with showTime. */
+  startTime?: string
+  /** Inclusive end time of day (HH:mm:ss), used with showTime. */
+  endTime?: string
 }
 
 interface Emits {
   (e: 'update:startDate', value: string): void
   (e: 'update:endDate', value: string): void
-  (e: 'change', range: { startDate: string; endDate: string; preset: string | null }): void
+  (e: 'update:startTime', value: string): void
+  (e: 'update:endTime', value: string): void
+  (
+    e: 'change',
+    range: { startDate: string; endDate: string; preset: string | null; startTime?: string; endTime?: string }
+  ): void
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  showTime: false,
+  startTime: DAY_START_TIME,
+  endTime: DAY_END_TIME
+})
 const emit = defineEmits<Emits>()
 
 const { t, locale } = useI18n()
@@ -106,7 +153,19 @@ const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
+const localStartTime = ref(normalizeTimeOfDay(props.startTime, DAY_START_TIME))
+const localEndTime = ref(normalizeTimeOfDay(props.endTime, DAY_END_TIME))
 const activePreset = ref<string | null>('last24Hours')
+
+// Times only narrow the range when the picker exposes them.
+const hasCustomTime = computed(
+  () => props.showTime && !isFullDayTimeRange(localStartTime.value, localEndTime.value)
+)
+
+const rangeInvalid = computed(() => {
+  if (!props.showTime || !localStartDate.value || !localEndDate.value) return false
+  return `${localStartDate.value}T${localStartTime.value}` > `${localEndDate.value}T${localEndTime.value}`
+})
 
 const today = () => formatDateToString(new Date())
 
@@ -212,6 +271,14 @@ const presets: DatePreset[] = [
 ]
 
 const displayValue = computed(() => {
+  if (hasCustomTime.value && localStartDate.value && localEndDate.value) {
+    const start = `${formatDate(localStartDate.value)} ${localStartTime.value}`
+    if (localStartDate.value === localEndDate.value) {
+      return `${start} - ${localEndTime.value}`
+    }
+    return `${start} - ${formatDate(localEndDate.value)} ${localEndTime.value}`
+  }
+
   if (activePreset.value) {
     const preset = presets.find((p) => p.value === activePreset.value)
     if (preset) return t(preset.labelKey)
@@ -241,12 +308,16 @@ const selectPreset = (preset: DatePreset) => {
   const range = preset.getRange()
   localStartDate.value = range.start
   localEndDate.value = range.end
+  // Presets always cover whole days.
+  localStartTime.value = DAY_START_TIME
+  localEndTime.value = DAY_END_TIME
   activePreset.value = preset.value
 }
 
 const onDateChange = () => {
-  // Check if current dates match any preset
+  // Check if current dates match any preset; a narrowed time window never does.
   activePreset.value = null
+  if (hasCustomTime.value) return
   for (const preset of presets) {
     const range = preset.getRange()
     if (range.start === localStartDate.value && range.end === localEndDate.value) {
@@ -256,17 +327,29 @@ const onDateChange = () => {
   }
 }
 
+const onTimeChange = () => {
+  localStartTime.value = normalizeTimeOfDay(localStartTime.value, DAY_START_TIME)
+  localEndTime.value = normalizeTimeOfDay(localEndTime.value, DAY_END_TIME)
+  onDateChange()
+}
+
 const toggle = () => {
   isOpen.value = !isOpen.value
 }
 
 const apply = () => {
+  if (rangeInvalid.value) return
   emit('update:startDate', localStartDate.value)
   emit('update:endDate', localEndDate.value)
+  if (props.showTime) {
+    emit('update:startTime', localStartTime.value)
+    emit('update:endTime', localEndTime.value)
+  }
   emit('change', {
     startDate: localStartDate.value,
     endDate: localEndDate.value,
-    preset: activePreset.value
+    preset: activePreset.value,
+    ...(props.showTime ? { startTime: localStartTime.value, endTime: localEndTime.value } : {})
   })
   isOpen.value = false
 }
@@ -288,6 +371,8 @@ watch(isOpen, (open) => {
   if (open) return
   localStartDate.value = props.startDate
   localEndDate.value = props.endDate
+  localStartTime.value = normalizeTimeOfDay(props.startTime, DAY_START_TIME)
+  localEndTime.value = normalizeTimeOfDay(props.endTime, DAY_END_TIME)
   onDateChange()
 }, { flush: 'post' })
 
@@ -304,6 +389,15 @@ watch(
   () => props.endDate,
   (val) => {
     localEndDate.value = val
+    onDateChange()
+  }
+)
+
+watch(
+  () => [props.startTime, props.endTime],
+  ([start, end]) => {
+    localStartTime.value = normalizeTimeOfDay(start, DAY_START_TIME)
+    localEndTime.value = normalizeTimeOfDay(end, DAY_END_TIME)
     onDateChange()
   }
 )
@@ -413,6 +507,14 @@ onUnmounted(() => {
   @apply flex items-center justify-center pb-1;
 }
 
+.date-picker-time-input {
+  @apply mt-1.5;
+}
+
+.date-picker-error {
+  @apply px-3 pb-2 text-xs text-red-600 dark:text-red-400;
+}
+
 .date-picker-actions {
   @apply flex justify-end p-2 pt-0;
 }
@@ -422,6 +524,7 @@ onUnmounted(() => {
   @apply bg-primary-600 text-white;
   @apply hover:bg-primary-700;
   @apply transition-colors duration-150;
+  @apply disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 /* Dropdown animation */
